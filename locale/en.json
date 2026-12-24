@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Task board",
+    "description": "Visualizes todo_write plans of Sessions in the active Workspace in three columns: “Waiting”, “In progress”, and “Done”. Every card shows its Session, full Session ID, and Agent preset, plus the error reason when a task fails. The board shows overall Workspace progress, live progress for running tasks, elapsed time, and a Workspace switcher. An active task can be stopped from its card: the target and other in-progress tasks before it become failed, later tasks are removed, the message queue is cleared, and the Agent turn and its live subagent tree are cancelled. Only local Session data is read; the plugin sends no external network requests. Archived Sessions are excluded."
+  }
+}

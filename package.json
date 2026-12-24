@@ -1,0 +1,64 @@
+{
+  "name": "dsh-task-board",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Three-column task board for todo_write plans in DeepSeek Harness Workspaces.",
+  "license": "MIT",
+  "author": "Sergey Tarakanov",
+  "homepage": "https://github.com/jjtsksn/dsh-task-board#readme",
+  "bugs": {
+    "url": "https://github.com/jjtsksn/dsh-task-board/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jjtsksn/dsh-task-board.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "task-board",
+    "todo"
+  ],
+  "type": "module",
+  "engines": {
+    "dsh": "^0.3.0-rc.5",
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "docs",
+    "test"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check index.js && node --check client.js && npm test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  }
+}
