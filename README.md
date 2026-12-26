@@ -4,18 +4,17 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 A DeepSeek Harness bundle that adds a **Task board** entry to the Web sidebar
-and a central panel for the active Workspace. The board groups the Workspace's
-Sessions into **Planned**, **Running**, and **Completed** columns. Select the
-Session title to open the Session itself in DSH; select **Details** to see the
+and a live overview of the active Workspace. Its first screen groups Sessions
+into **Planned**, **Running**, and **Completed** columns. Select the Session
+title to open the Session itself in DSH; select **Details** to see the
 Session's `todo_write` task board. Open one of its tasks to see what the Agent
 and its subagents are doing in depth. A Session without a task plan goes
 straight to that detailed work.
 
-![Task board with waiting, running and failed tasks](docs/preview.webp)
+![Task board showing Planned, Running, and Completed Sessions](docs/preview.webp)
 
-*Illustrative `todo_write` board of a Session (the Session view's three
-columns). The first screen is the three-column Session board described below.
-Local path and Session identifiers are redacted in the image.*
+*The Session board, first screen of the Task board plugin. Running Session
+cards offer **Details** and **Stop work**. Local workspace path is redacted.*
 
 ## What it shows
 
