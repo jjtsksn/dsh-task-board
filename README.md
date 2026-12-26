@@ -3,11 +3,11 @@
 [![CI](https://github.com/jjtsksn/dsh-task-board/actions/workflows/ci.yml/badge.svg)](https://github.com/jjtsksn/dsh-task-board/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-A DeepSeek Harness bundle that adds a **Доска задач** (“Task board”) entry to
-the Web sidebar and a central panel showing the `todo_write` plans of the
-active Workspace. See waiting, running, completed, and failed tasks in one
-place, open the owning Session, and stop a running task and its subagent tree
-without leaving the board.
+A DeepSeek Harness bundle that adds a **Task board** entry to the Web sidebar
+and a central panel showing the `todo_write` plans of the active Workspace.
+See waiting, running, completed, and failed tasks in one place, open the owning
+Session, and stop a running task and its subagent tree without leaving the
+board.
 
 ![Task board with waiting, running and failed tasks](docs/preview.webp)
 
@@ -18,11 +18,11 @@ redacted in the image.*
 
 The board has exactly three columns:
 
-- **Ожидает выполнения** — `todo_write` items with status `pending`;
-- **Выполняется** — items with status `in_progress`;
-- **Выполнена** — items with status `completed` or `failed`.
+- **Waiting** — `todo_write` items with status `pending`;
+- **In progress** — items with status `in_progress`;
+- **Done** — items with status `completed` or `failed`.
 
-A failed item is considered finished and stays in the **Выполнена** column,
+A failed item is considered finished and stays in the **Done** column,
 with a red card, a red error note, and the failure reason. It is included in
 the finished count and overall Workspace percentage, not in the running count.
 Status colours follow the cards and their controls in both themes: pending is
@@ -40,13 +40,13 @@ precision.
 Each card also identifies the plan it came from: the Session title is a link
 that opens that Session, the full Session ID is shown beneath it, and the
 Agent field shows the Session's Agent preset (for example,
-«Режим автора (cordis)»). The title is the Session's display title; the ID is
-the durable Session identity. If a Session has no recorded preset, the field
-says «не указан».
+“Creator mode (cordis)” in English). The title is the Session's display title;
+the ID is the durable Session identity. If a Session has no recorded preset,
+the field says “not specified”.
 
 ## Stopping a running task from the board
 
-Only a card whose task is `in_progress` has an **Остановить задачу** button.
+Only a card whose task is `in_progress` has a **Stop task** button.
 The Session counts as running while its own Agent is running **or** any
 descendant in its live subagent tree is still working, which keeps a task
 stoppable when the parent turn has already ended and a background subagent is
@@ -59,10 +59,10 @@ is handled by the Host and never goes to the model.
 The handler replaces the Session's plan with the tasks up to and including the
 target, then cancels the Agent turn. The target is written as `completed` in
 the Todo payload only because Todo has no failed status; the stop projection
-marker turns it into a `failed` card with the reason
-`прекращена пользователем`. Every task after the target is omitted from the
-plan, so those cards simply disappear instead of becoming failed cards. DSH
-can allow parallel in-progress work: any other `in_progress` task before the
+marker turns it into a `failed` card with the user-stop reason. Every task
+after the target is omitted from the plan, so those cards simply disappear
+instead of becoming failed cards. DSH can allow parallel in-progress work: any
+other `in_progress` task before the
 target is also cancelled by the same stop and is shown as failed with the same
 reason, so no stale `in_progress` card is left behind.
 
@@ -101,7 +101,8 @@ projection. It folds existing Session events only:
   and records the error message (bounded to 500 characters);
 - a `command/run` for `task-board-stop` temporarily remembers the in-progress
   target, so its replacement `todo/write` can restore the user-stop failure
-  and the reason `прекращена пользователем`;
+  and its stored reason; the board shows that known reason in the active
+  language;
 - other events leave the projection unchanged.
 
 Outside that immediate stop replacement, a later `todo/write` replaces the
@@ -120,7 +121,7 @@ running task is on screen.
 The board follows the Workspace of the Session currently open in the main
 view, remembers the last active Workspace when you open the board, and keeps
 that choice in local browser storage. When the board itself is open, the
-**Активная Workspace** selector on the board changes which Workspace is shown.
+**Active Workspace** selector on the board changes which Workspace is shown.
 Opening a Session in another Workspace makes that Workspace active again.
 Archived Sessions are excluded from the board.
 
@@ -140,8 +141,8 @@ Install the bundle from GitHub in DSH:
 
 1. Open **Plugins → Add plugin**.
 2. Enter `github:jjtsksn/dsh-task-board` for the latest `main`, or pin a
-   release tag, for example `github:jjtsksn/dsh-task-board#v1.0.0`.
-3. Enable **Доска задач** in DSH, then select **Доска задач** in the left
+   release tag, for example `github:jjtsksn/dsh-task-board#v1.1.0`.
+3. Enable **Task board** in DSH, then select **Task board** in the left
    sidebar.
 
 DSH accepts this Git specification directly. To develop locally, add the
@@ -150,14 +151,14 @@ instead; do not use a relative path.
 
 ## Usage
 
-1. Enable the **Доска задач** (`dsh-task-board`) bundle in DSH.
-2. Select **Доска задач** in the left sidebar.
+1. Enable the **Task board** (`dsh-task-board`) bundle in DSH.
+2. Select **Task board** in the left sidebar.
 3. Ask an agent in a Session of the chosen Workspace to plan its work; the
    agent's `todo_write` calls populate the board automatically.
-4. Use the Workspace selector on the board to switch Workspaces, **Обновить**
+4. Use the Workspace selector on the board to switch Workspaces, **Refresh**
    to re-read host state, a card's **Session** title link to open its Session,
-   or **Остановить задачу** on the running task to stop that task, the
-   Session's Agent turn, and its subagent tree.
+   or **Stop task** on the running task to stop that task, the Session's
+   Agent turn, and its subagent tree.
 
 An active card shows a warning beside the stop button: stopping cancels the
 Agent and its subagents, clears the Session's message queue, and removes all
@@ -165,7 +166,7 @@ later tasks from the plan.
 
 To produce a red failed card for manual testing, start a task (`in_progress`),
 then make that Session's turn end with an error. The task moves to the
-**Выполнена** column. A successful or cancelled turn does not mark tasks as
+**Done** column. A successful or cancelled turn does not mark tasks as
 failed.
 
 ## Privacy and security
@@ -176,9 +177,9 @@ processes, and sends no telemetry. The data it displays includes Session
 titles, full Session IDs, Agent preset names, task text, and error messages;
 treat board screenshots and session logs as potentially sensitive.
 
-The only mutation is the explicit **Остановить задачу** action described
-above: it appends a replacement `todo/write` to that Session and cancels its
-Agent tree. The plugin relies on DSH's existing authentication and command
+The only mutation is the explicit **Stop task** action described above: it
+appends a replacement `todo/write` to that Session and cancels its Agent tree.
+The plugin relies on DSH's existing authentication and command
 permissions for access to local sessions. See [SECURITY.md](SECURITY.md) for
 the threat model and the private reporting process.
 
@@ -201,12 +202,23 @@ the threat model and the private reporting process.
   `todo_write` can replace the plan.
 - The Agent field is the Session's Agent **preset** recorded by DSH, not a
   per-task assignee. A plan still belongs to one Session.
+- DSH 0.3 passes Host command descriptors to the Client as plain strings with
+  no locale field. The `/task-board-stop` command's own discovery description
+  and input hint therefore remain Russian. The board surface, its sidebar
+  name, Plugin Manager metadata, and the command outcomes shown on the board
+  are localized.
 
 ## Localization
 
-The board interface is Russian because the requested column names and product
-copy are Russian. The Plugin Manager metadata is supplied in both Russian and
-English (`locale/ru.json`, `locale/en.json`).
+The board interface follows the DeepSeek Harness language setting and is
+available in all eight locales shipped with DSH 0.3: English (`en`), Simplified
+Chinese (`zh`), Japanese (`ja`), Spanish (`es`), French (`fr`), German (`de`),
+Russian (`ru`), and Brazilian Portuguese (`pt`). This includes the board copy,
+column and status labels, buttons, tooltips, accessibility text, the sidebar
+panel name, and the Plugin Manager metadata (`locale/*.json`). Changing the
+language in DSH updates the exposed board and its sidebar entry immediately.
+A locale added by a language-pack plugin without a `taskBoard` dictionary falls
+back to English.
 
 ## Development
 
@@ -219,9 +231,10 @@ npm run check
 
 `npm test` uses the built-in Node test runner and covers the event fold,
 failure transition, replacement semantics, stop planning, Agent-tree
-cancellation, the Client registration, and projection-schema validation
-without loading DSH. To exercise the plugin in DSH, install the absolute
-checkout path through **Plugins → Add plugin** as described above.
+cancellation, the Client registration, projection-schema validation, and the
+eight-locale dictionary/metadata and rendered-copy checks without loading DSH.
+To exercise the plugin in DSH, install the absolute checkout path through
+**Plugins → Add plugin** as described above.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and
 [CHANGELOG.md](CHANGELOG.md) for release history.

@@ -43,7 +43,7 @@ requests. It does not use `fetch`, WebSocket, dynamic code evaluation, raw HTML
 injection, filesystem APIs, or child processes. It relies on DSH for
 authentication, authorization, Session persistence, and transport.
 
-The only Session mutation is an explicit user action: **Остановить задачу** for
+The only Session mutation is an explicit user action: **Stop task** for
 an `in_progress` task in a running Session, or the same `/task-board-stop`
 command typed by the user. Through DSH's `commands.execute` Remote method it
 appends a replacement `todo/write`, clears the message queue, then cancels the

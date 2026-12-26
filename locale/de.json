@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Aufgabenboard",
+    "description": "Stellt die todo_write-Pläne der Sitzungen im aktiven Arbeitsbereich in drei Spalten dar: „Wartend“, „In Arbeit“ und „Erledigt“. Jede Karte zeigt die Sitzung, die vollständige Sitzungs-ID und die Agentenvoreinstellung sowie bei einem Fehler den Grund. Das Board zeigt den Gesamtfortschritt des Arbeitsbereichs, den Live-Fortschritt laufender Aufgaben, die verstrichene Zeit und eine Arbeitsbereichsauswahl. Eine aktive Aufgabe lässt sich direkt auf ihrer Karte stoppen: Die Zielaufgabe und alle anderen davor liegenden laufenden Aufgaben werden als fehlgeschlagen markiert, spätere Aufgaben entfernt, die Nachrichtenwarteschlange geleert und die Runde des Agenten samt seines aktiven Subagentenbaums abgebrochen. Es werden nur lokale Sitzungsdaten gelesen; das Plugin stellt keine externen Netzwerkanfragen. Archivierte Sitzungen werden nicht berücksichtigt."
+  }
+}

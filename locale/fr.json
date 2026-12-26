@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Tableau des tâches",
+    "description": "Visualise en trois colonnes les plans todo_write des sessions de l’espace de travail actif : « En attente », « En cours » et « Terminées ». Chaque carte indique la session, son ID complet et le préréglage d’agent, ainsi que la cause de l’erreur en cas d’échec. Le tableau affiche la progression globale de l’espace de travail, la progression en direct des tâches en cours, le temps écoulé et un sélecteur d’espace de travail. Il est possible d’arrêter une tâche active depuis sa carte : la tâche cible et les autres tâches en cours qui la précèdent passent en échec, les suivantes sont supprimées, la file de messages est vidée et le tour de l’agent ainsi que son arbre de sous-agents actifs sont annulés. Seules les données locales de session sont lues ; le plugin n’effectue aucune requête réseau externe. Les sessions archivées sont exclues."
+  }
+}

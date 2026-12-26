@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Quadro de tarefas",
+    "description": "Visualiza em três colunas os planos todo_write das sessões do espaço de trabalho ativo: “Aguardando”, “Em andamento” e “Concluídas”. Cada cartão mostra a sessão, o ID completo da sessão e a predefinição de agente, além do motivo do erro quando uma tarefa falha. O quadro mostra o progresso geral do espaço de trabalho, o progresso ao vivo das tarefas em execução, o tempo decorrido e um seletor de espaço de trabalho. É possível parar uma tarefa ativa pelo cartão: a tarefa alvo e as demais tarefas em andamento anteriores passam a falhas, as posteriores são removidas, a fila de mensagens é esvaziada e o turno do agente e sua árvore de subagentes ativos são cancelados. Apenas dados locais de sessão são lidos; o plugin não faz solicitações de rede externas. Sessões arquivadas são excluídas."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Tablero de tareas",
+    "description": "Visualiza en tres columnas los planes todo_write de las sesiones del espacio de trabajo activo: «En espera», «En curso» y «Completadas». Cada tarjeta indica la sesión, su ID completo y el agente preestablecido, además del motivo del error cuando una tarea falla. El tablero muestra el progreso general del espacio de trabajo, el progreso en directo de las tareas en ejecución, el tiempo transcurrido y un selector de espacio de trabajo. Se puede detener una tarea activa desde su tarjeta: la tarea objetivo y las demás tareas en curso anteriores pasan a fallidas, las posteriores se eliminan, se vacía la cola de mensajes y se cancela el turno del agente y su árbol de subagentes activos. Solo se leen datos locales de sesión; el plugin no realiza solicitudes de red externas. Las sesiones archivadas no se incluyen."
+  }
+}
