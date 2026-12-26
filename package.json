@@ -1,8 +1,8 @@
 {
   "name": "dsh-task-board",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Three-column task board for todo_write plans in DeepSeek Harness Workspaces.",
+  "description": "Task board with live agent work, thinking, tool calls, and todo_write plans in DeepSeek Harness Workspaces.",
   "license": "MIT",
   "author": "Sergey Tarakanov",
   "homepage": "https://github.com/jjtsksn/dsh-task-board#readme",
@@ -58,7 +58,8 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-layout"
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-session-status"
       ]
     }
   }

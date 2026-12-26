@@ -37,7 +37,7 @@ Do not paste secrets or real Session data into issues or test fixtures.
 1. Update the version in `package.json` and add an entry to `CHANGELOG.md`.
 2. Run `npm run check` and `npm pack --dry-run`; inspect the file list.
 3. Commit the release and create an annotated tag, for example
-   `git tag -a v1.1.0 -m "dsh-task-board v1.1.0"`.
+   `git tag -a v2.0.0 -m "dsh-task-board v2.0.0"`.
 4. Push `main` and the tag. Create a GitHub Release from the tag using the
    changelog entry as its notes. The tag is the version users pin in the DSH
    install specification.

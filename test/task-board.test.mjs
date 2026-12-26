@@ -187,6 +187,27 @@ test('only a stop command for an in-progress task leaves a transient marker', ()
   assert.deepEqual(viewTaskBoard(marked), { tasks: marked.tasks, updatedAt: marked.updatedAt })
   assert.equal(viewTaskBoard(marked).pendingUserStop, undefined)
   assert.equal('pendingUserStop' in viewTaskBoard(marked), false)
+
+  // The Session-card Stop action sends the command without a task text. The
+  // fold then selects the last in-progress task, like the Host handler does.
+  const autoMarked = applyTaskBoardEvent(state, commandRun(STOP_COMMAND_NAME, '  '))
+  assert.equal(autoMarked.pendingUserStop, 'Делается')
+  assert.equal(parseTaskBoard(autoMarked), autoMarked)
+})
+
+test('an empty stop command targets the last of several in-progress tasks', () => {
+  const state = applyTaskBoardEvent(initialTaskBoard(), write([
+    { content: 'Первая', status: 'in_progress' },
+    { content: 'Вторая', status: 'in_progress' },
+    { content: 'Потом', status: 'pending' },
+  ]))
+  const marked = applyTaskBoardEvent(state, commandRun(STOP_COMMAND_NAME, ''))
+  assert.equal(marked.pendingUserStop, 'Вторая')
+  const after = applyTaskBoardEvent(marked, write(planTaskStop(state, 'Вторая').todos, 301))
+  assert.deepEqual(after.tasks.map(task => [task.content, task.status]), [
+    ['Первая', 'failed'],
+    ['Вторая', 'failed'],
+  ])
 })
 
 test('the stop replacement fails the target, keeps earlier failures, and drops every later task', () => {
@@ -376,7 +397,7 @@ test('subagentDescendants returns the live nested tree and excludes the root and
 })
 
 test('apply registers version 3 and a stop command that cancels a running in-progress task', async () => {
-  let definition
+  const definitions = new Map()
   let command
   const cleanups = []
   let preStep
@@ -414,7 +435,7 @@ test('apply registers version 3 and a stop command that cancels a running in-pro
   const ctx = {
     sessionProjections: {
       async register(value) {
-        definition = value
+        definitions.set(value.key, value)
         return boardHandle
       },
     },
@@ -438,9 +459,17 @@ test('apply registers version 3 and a stop command that cancels a running in-pro
   }
   const { apply } = await import('../index.js')
   await apply(ctx)
+  const definition = definitions.get('taskBoard')
   assert.equal(definition.key, 'taskBoard')
   assert.equal(definition.stateVersion, 3)
   assert.equal(definition.wire.summary, true)
+  const activityDefinition = definitions.get('taskBoardActivity')
+  assert.equal(activityDefinition.key, 'taskBoardActivity')
+  assert.equal(activityDefinition.stateVersion, 1)
+  assert.equal(activityDefinition.wire.summary, true)
+  assert.equal(typeof activityDefinition.init, 'function')
+  assert.equal(typeof activityDefinition.apply, 'function')
+  assert.equal(typeof activityDefinition.wire.view, 'function')
   assert.equal(command.name, STOP_COMMAND_NAME)
   assert.equal(typeof command.handler, 'function')
   assert.equal(typeof preStep, 'function')
@@ -505,10 +534,51 @@ test('apply registers version 3 and a stop command that cancels a running in-pro
   child.status = 'idle'
   reply = await command.handler({ rawInput: ' Делается ', agent })
   assert.equal(reply.kind, 'error')
-  assert.match(reply.text, /Задача сейчас не выполняется/)
+  assert.match(reply.text, /Работа сейчас не выполняется/)
   assert.equal(appended.length, 0)
   assert.equal(cancelled.length, 0)
   assert.equal(liveAgents.length, 3)
+
+  // The Session-card stop action sends no task text. The Host picks the last
+  // in-progress task for the plan replacement (if there is one) and cancels
+  // the whole running tree; an idle tree still fails without side effects.
+  reply = await command.handler({ rawInput: '   ', agent })
+  assert.equal(reply.kind, 'error')
+  assert.match(reply.text, /Работа сейчас не выполняется/)
+  assert.equal(appended.length, 0)
+  assert.equal(cancelled.length, 0)
+  status = 'running'
+  reply = await command.handler({ rawInput: '', agent })
+  assert.equal(reply.kind, 'success')
+  assert.deepEqual(appended, [[
+    'todo/write',
+    {
+      todos: [
+        { content: 'Готово', status: 'completed' },
+        { content: 'Делается', status: 'completed' },
+      ],
+    },
+  ]])
+  assert.equal(cancelled.length, 3)
+  status = 'idle'
+  appended.length = 0
+  cancelled.length = 0
+
+  // A running Session without an in-progress todo_write task is still
+  // stoppable: no plan is rewritten, but the whole tree is cancelled.
+  let emptyBoard = applyTaskBoardEvent(initialTaskBoard(), write([
+    { content: 'Готово', status: 'completed' },
+    { content: 'Потом', status: 'pending' },
+  ], 100))
+  boardHandle.stateOf = () => emptyBoard
+  status = 'running'
+  reply = await command.handler({ rawInput: '', agent })
+  assert.equal(reply.kind, 'success')
+  assert.equal(reply.text, 'Работа сессии остановлена.')
+  assert.equal(appended.length, 0)
+  assert.equal(cancelled.length, 3)
+  status = 'idle'
+  boardHandle.stateOf = () => state
 
   // A non-settlement admission supersedes the guard. It is cleared only for
   // the Session that admitted it, so a nested parent stays guarded.

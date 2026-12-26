@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Task board",
-    "description": "Visualizes todo_write plans of Sessions in the active Workspace in three columns: “Waiting”, “In progress”, and “Done”. Every card shows its Session, full Session ID, and Agent preset, plus the error reason when a task fails. The board shows overall Workspace progress, live progress for running tasks, elapsed time, and a Workspace switcher. An active task can be stopped from its card: the target and other in-progress tasks before it become failed, later tasks are removed, the message queue is cleared, and the Agent turn and its live subagent tree are cancelled. Only local Session data is read; the plugin sends no external network requests. Archived Sessions are excluded."
+    "description": "Shows the Workspace's Sessions in three columns — Planned (unfinished todo_write plan, not running), Running (live Agent, subagent, or pending response), and Completed (work has finished). Select a Session title to open that Session in DSH, or Details for its task board in three columns — “Waiting”, “In progress”, “Done” — and open a task for detailed Agent work (thinking, tools, answers, and subagents). A running Session card offers Stop work. Only local Session data is read; no external network requests. Archived Sessions are excluded."
   }
 }

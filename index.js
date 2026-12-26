@@ -44,11 +44,23 @@ function withoutPendingStop(state) {
 export function applyTaskBoardEvent(state, event) {
   if (event.type === 'command/run') {
     const args = typeof event.data?.args === 'string' ? event.data.args.trim() : ''
-    const canStop = event.data?.name === STOP_COMMAND_NAME
-      && args.length > 0
-      && state.tasks.some(task => task.content === args && task.status === 'in_progress')
+    if (event.data?.name !== STOP_COMMAND_NAME) return withoutPendingStop(state)
+    // The Session-card Stop action omits the task text. Use the same last
+    // in-progress task the command handler selects, so the replacement
+    // snapshot is still marked as a user stop for every active task.
+    let target = args
+    if (target.length === 0) {
+      for (let index = state.tasks.length - 1; index >= 0; index -= 1) {
+        if (state.tasks[index].status === 'in_progress') {
+          target = state.tasks[index].content
+          break
+        }
+      }
+    }
+    const canStop = target.length > 0
+      && state.tasks.some(task => task.content === target && task.status === 'in_progress')
     if (!canStop) return withoutPendingStop(state)
-    return { ...withoutPendingStop(state), pendingUserStop: args }
+    return { ...withoutPendingStop(state), pendingUserStop: target }
   }
 
   if (event.type === 'todo/write') {
@@ -248,6 +260,364 @@ export function viewTaskBoard(state) {
   return withoutPendingStop(state)
 }
 
+export const ACTIVITY_KEY = 'taskBoardActivity'
+export const ACTIVITY_ITEM_LIMIT = 12
+export const ACTIVITY_TEXT_LIMIT = 280
+export const ACTIVITY_TOOL_NAME_LIMIT = 80
+export const ACTIVITY_TOOL_ARGS_LIMIT = 180
+export const ACTIVITY_TOOL_RESULT_LIMIT = 160
+export const ACTIVITY_ERROR_LIMIT = 300
+export const ACTIVITY_CALL_ID_LIMIT = 200
+
+const ACTIVITY_PHASES = new Set(['idle', 'thinking', 'tool'])
+const ACTIVITY_ITEM_KINDS = new Set(['thought', 'answer', 'tool'])
+const ACTIVITY_TOOL_STATUSES = new Set(['running', 'done', 'failed', 'stopped'])
+const ACTIVITY_ARG_KEYS = [
+  'command', 'path', 'file_path', 'pattern', 'query', 'url', 'prompt', 'description', 'name',
+]
+
+/**
+ * The board's live view of what an Agent is doing, independent of todo_write.
+ *
+ * A plan is optional: an Agent that is thinking, reading, or running a command
+ * still has work worth seeing. `taskBoardActivity` folds the existing Session
+ * log into a small, bounded description of that work (never the whole log):
+ * the current phase, the latest turn and step, a short list of thought,
+ * answer, and tool items, and the outcome of the latest turn.
+ */
+export function initialTaskBoardActivity() {
+  return {
+    updatedAt: 0,
+    phase: 'idle',
+    phaseSince: 0,
+    turn: null,
+    step: null,
+    items: [],
+    outcome: null,
+  }
+}
+
+/** Collapse layout whitespace and bound one display preview. */
+function clipActivityText(value, limit) {
+  if (typeof value !== 'string') return ''
+  const text = value.replace(/\s+/g, ' ').trim()
+  if (text.length <= limit) return text
+  return `${text.slice(0, Math.max(0, limit - 1)).trimEnd()}…`
+}
+
+/** Concatenate one kind of text block from an Assistant or Tool message. */
+function activityTextBlock(message, type) {
+  const content = message?.content
+  if (!Array.isArray(content)) return ''
+  const parts = []
+  for (const block of content) {
+    if (block && block.type === type && typeof block.text === 'string' && block.text.trim().length > 0) {
+      parts.push(block.text.trim())
+    }
+  }
+  return parts.join('\n\n')
+}
+
+/** A short, readable one-line preview of a tool's raw JSON arguments. */
+export function summarizeToolArguments(raw) {
+  if (typeof raw !== 'string') return ''
+  let args
+  try {
+    args = JSON.parse(raw)
+  } catch {
+    return clipActivityText(raw, ACTIVITY_TOOL_ARGS_LIMIT)
+  }
+  if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
+    for (const key of ACTIVITY_ARG_KEYS) {
+      const value = args[key]
+      if (typeof value === 'string' && value.trim().length > 0) {
+        return clipActivityText(value, ACTIVITY_TOOL_ARGS_LIMIT)
+      }
+    }
+  }
+  return clipActivityText(raw, ACTIVITY_TOOL_ARGS_LIMIT)
+}
+
+function activityNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function activityOutcome(reason, time) {
+  const kind = typeof reason?.kind === 'string' && reason.kind.length > 0 ? reason.kind : 'unknown'
+  if (kind === 'error') {
+    const message = clipActivityText(reason?.error?.message, ACTIVITY_ERROR_LIMIT)
+    return message.length > 0 ? { kind, at: time, message } : { kind, at: time }
+  }
+  if (kind === 'aborted') {
+    const by = typeof reason?.reason?.kind === 'string' ? reason.reason.kind : 'unknown'
+    return { kind, at: time, by }
+  }
+  return { kind, at: time }
+}
+
+/**
+ * Add one item and stay bounded. A running tool is kept in preference to a
+ * settled item, so its result can still find and close it. If more than
+ * {@link ACTIVITY_ITEM_LIMIT} tools run at once, the oldest running item is
+ * the last to be dropped.
+ */
+function appendActivityItem(items, item) {
+  const next = [...items, item]
+  if (next.length <= ACTIVITY_ITEM_LIMIT) return next
+  const excess = next.length - ACTIVITY_ITEM_LIMIT
+  const kept = []
+  let dropped = 0
+  for (const candidate of next) {
+    const runningTool = candidate.kind === 'tool' && candidate.status === 'running'
+    if (dropped < excess && !runningTool) {
+      dropped += 1
+      continue
+    }
+    kept.push(candidate)
+  }
+  return kept.length > ACTIVITY_ITEM_LIMIT
+    ? kept.slice(kept.length - ACTIVITY_ITEM_LIMIT)
+    : kept
+}
+
+/**
+ * Pure fold for one Session event into the task board's activity view.
+ *
+ * Phases: `thinking` while a model step is in flight, `tool` while at least
+ * one tool call is running, and `idle` after turn/end (whose reason becomes
+ * `outcome`). Assistant reasoning and text become `thought`/`answer` items,
+ * tool calls become `tool` items closed by their tool/result. All stored text
+ * is a bounded preview; the full content stays only in the Session log.
+ */
+export function applyTaskBoardActivityEvent(state, event) {
+  const time = activityNumber(event?.time) ?? state.updatedAt
+
+  switch (event?.type) {
+    case 'turn/start':
+      return {
+        ...state,
+        updatedAt: time,
+        phase: 'thinking',
+        phaseSince: time,
+        turn: activityNumber(event.data?.turn) ?? state.turn,
+        step: null,
+      }
+
+    case 'step/start':
+      return {
+        ...state,
+        updatedAt: time,
+        phase: 'thinking',
+        phaseSince: state.phase === 'thinking' ? state.phaseSince : time,
+        turn: activityNumber(event.data?.turn) ?? state.turn,
+        step: activityNumber(event.data?.step) ?? null,
+      }
+
+    case 'assistant/message': {
+      const message = event.data?.message
+      if (message === null || typeof message !== 'object') return state
+      const thought = clipActivityText(activityTextBlock(message, 'reasoning'), ACTIVITY_TEXT_LIMIT)
+      const answer = clipActivityText(activityTextBlock(message, 'text'), ACTIVITY_TEXT_LIMIT)
+      let items = state.items
+      if (thought.length > 0) items = appendActivityItem(items, { kind: 'thought', at: time, text: thought })
+      if (answer.length > 0) items = appendActivityItem(items, { kind: 'answer', at: time, text: answer })
+      return {
+        ...state,
+        updatedAt: time,
+        turn: activityNumber(event.data?.turn) ?? state.turn,
+        step: activityNumber(event.data?.step) ?? state.step,
+        items,
+      }
+    }
+
+    case 'tool/call': {
+      const callId = typeof event.data?.callId === 'string'
+        ? event.data.callId.slice(0, ACTIVITY_CALL_ID_LIMIT)
+        : ''
+      const item = {
+        kind: 'tool',
+        at: time,
+        callId,
+        name: clipActivityText(event.data?.name, ACTIVITY_TOOL_NAME_LIMIT) || 'tool',
+        args: summarizeToolArguments(event.data?.arguments),
+        status: 'running',
+      }
+      return {
+        ...state,
+        updatedAt: time,
+        phase: 'tool',
+        phaseSince: state.phase === 'tool' ? state.phaseSince : time,
+        turn: activityNumber(event.data?.turn) ?? state.turn,
+        step: activityNumber(event.data?.step) ?? state.step,
+        items: appendActivityItem(state.items, item),
+      }
+    }
+
+    case 'tool/result': {
+      const message = event.data?.message
+      const callId = typeof message?.toolCallId === 'string'
+        ? message.toolCallId
+        : typeof message?.source?.callId === 'string'
+          ? message.source.callId
+          : ''
+      const normalizedCallId = callId.slice(0, ACTIVITY_CALL_ID_LIMIT)
+      const index = normalizedCallId.length === 0
+        ? -1
+        : state.items.findIndex(item => item.kind === 'tool' && item.callId === normalizedCallId && item.status === 'running')
+      if (index === -1) return { ...state, updatedAt: time }
+      const failed = message?.isError === true
+      const output = activityTextBlock(message, 'text')
+      const error = failed
+        ? clipActivityText(
+            (typeof event.data?.error?.reason === 'string' && event.data.error.reason)
+              || output
+              || (typeof event.data?.error?.code === 'string' && event.data.error.code)
+              || '',
+            ACTIVITY_ERROR_LIMIT,
+          )
+        : undefined
+      const items = state.items.slice()
+      items[index] = {
+        ...state.items[index],
+        status: failed ? 'failed' : 'done',
+        endedAt: time,
+        durationMs: Math.max(0, time - state.items[index].at),
+        result: clipActivityText(output, ACTIVITY_TOOL_RESULT_LIMIT),
+        ...(error === undefined ? {} : { error }),
+      }
+      const stillRunning = items.some(item => item.kind === 'tool' && item.status === 'running')
+      return {
+        ...state,
+        updatedAt: time,
+        phase: stillRunning ? 'tool' : 'thinking',
+        phaseSince: stillRunning ? state.phaseSince : time,
+        items,
+      }
+    }
+
+    case 'turn/end': {
+      const items = state.items.map(item => item.kind === 'tool' && item.status === 'running'
+        ? { ...item, status: 'stopped', endedAt: time, durationMs: Math.max(0, time - item.at) }
+        : item)
+      return {
+        ...state,
+        updatedAt: time,
+        phase: 'idle',
+        phaseSince: time,
+        step: null,
+        items,
+        outcome: activityOutcome(event.data?.reason, time),
+      }
+    }
+
+    default:
+      return state
+  }
+}
+
+function invalidActivity(message) {
+  throw new TypeError(`Invalid taskBoardActivity projection: ${message}`)
+}
+
+function activityOptionalString(value, field) {
+  if (value !== undefined && typeof value !== 'string') invalidActivity(`${field} must be a string`)
+}
+
+function activityBoundary(value, field) {
+  if (value !== null && !(Number.isInteger(value) && value >= 0)) {
+    invalidActivity(`${field} must be null or a non-negative integer`)
+  }
+}
+
+/** Validate and return a plain activity value (dependency-free, like taskBoard). */
+export function parseTaskBoardActivity(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    invalidActivity('expected an object')
+  }
+  if (typeof value.updatedAt !== 'number' || !Number.isFinite(value.updatedAt) || value.updatedAt < 0) {
+    invalidActivity('updatedAt must be a non-negative number')
+  }
+  if (!ACTIVITY_PHASES.has(value.phase)) invalidActivity('phase is unknown')
+  if (typeof value.phaseSince !== 'number' || !Number.isFinite(value.phaseSince) || value.phaseSince < 0) {
+    invalidActivity('phaseSince must be a non-negative number')
+  }
+  activityBoundary(value.turn, 'turn')
+  activityBoundary(value.step, 'step')
+  if (!Array.isArray(value.items)) invalidActivity('items must be an array')
+  if (value.items.length > ACTIVITY_ITEM_LIMIT) {
+    invalidActivity(`items must contain at most ${ACTIVITY_ITEM_LIMIT} entries`)
+  }
+  for (const [index, item] of value.items.entries()) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      invalidActivity(`items[${index}] must be an object`)
+    }
+    if (!ACTIVITY_ITEM_KINDS.has(item.kind)) invalidActivity(`items[${index}].kind is unknown`)
+    if (typeof item.at !== 'number' || !Number.isFinite(item.at) || item.at < 0) {
+      invalidActivity(`items[${index}].at must be a non-negative number`)
+    }
+    if (item.kind === 'thought' || item.kind === 'answer') {
+      if (typeof item.text !== 'string' || item.text.length === 0) {
+        invalidActivity(`items[${index}].text must be a non-empty string`)
+      }
+      if (item.text.length > ACTIVITY_TEXT_LIMIT) {
+        invalidActivity(`items[${index}].text must be at most ${ACTIVITY_TEXT_LIMIT} characters`)
+      }
+      continue
+    }
+    if (typeof item.callId !== 'string' || item.callId.length > ACTIVITY_CALL_ID_LIMIT) {
+      invalidActivity(`items[${index}].callId must be a bounded string`)
+    }
+    if (typeof item.name !== 'string' || item.name.length === 0) {
+      invalidActivity(`items[${index}].name must be a non-empty string`)
+    }
+    if (item.name.length > ACTIVITY_TOOL_NAME_LIMIT) {
+      invalidActivity(`items[${index}].name must be at most ${ACTIVITY_TOOL_NAME_LIMIT} characters`)
+    }
+    if (typeof item.args !== 'string' || item.args.length > ACTIVITY_TOOL_ARGS_LIMIT) {
+      invalidActivity(`items[${index}].args must be a bounded string`)
+    }
+    if (!ACTIVITY_TOOL_STATUSES.has(item.status)) invalidActivity(`items[${index}].status is unknown`)
+    for (const field of ['endedAt', 'durationMs']) {
+      if (item[field] !== undefined
+        && (typeof item[field] !== 'number' || !Number.isFinite(item[field]) || item[field] < 0)) {
+        invalidActivity(`items[${index}].${field} must be a non-negative number`)
+      }
+    }
+    activityOptionalString(item.result, `items[${index}].result`)
+    if (typeof item.result === 'string' && item.result.length > ACTIVITY_TOOL_RESULT_LIMIT) {
+      invalidActivity(`items[${index}].result must be at most ${ACTIVITY_TOOL_RESULT_LIMIT} characters`)
+    }
+    activityOptionalString(item.error, `items[${index}].error`)
+    if (typeof item.error === 'string' && item.error.length > ACTIVITY_ERROR_LIMIT) {
+      invalidActivity(`items[${index}].error must be at most ${ACTIVITY_ERROR_LIMIT} characters`)
+    }
+  }
+  if (value.outcome !== null) {
+    if (value.outcome === null || typeof value.outcome !== 'object' || Array.isArray(value.outcome)) {
+      invalidActivity('outcome must be null or an object')
+    }
+    if (typeof value.outcome.kind !== 'string' || value.outcome.kind.length === 0) {
+      invalidActivity('outcome.kind must be a non-empty string')
+    }
+    if (typeof value.outcome.at !== 'number' || !Number.isFinite(value.outcome.at)) {
+      invalidActivity('outcome.at must be a finite number')
+    }
+    activityOptionalString(value.outcome.message, 'outcome.message')
+    if (typeof value.outcome.message === 'string' && value.outcome.message.length > ACTIVITY_ERROR_LIMIT) {
+      invalidActivity(`outcome.message must be at most ${ACTIVITY_ERROR_LIMIT} characters`)
+    }
+    activityOptionalString(value.outcome.by, 'outcome.by')
+  }
+  return value
+}
+
+export const taskBoardActivitySchema = Object.freeze({ parse: parseTaskBoardActivity })
+
+/** The wire view is the whole bounded value; no transient activity marker exists. */
+export function viewTaskBoardActivity(state) {
+  return state
+}
+
 /**
  * Register the summary-visible projection and the human command behind the
  * board's stop button. The command replaces the plan, cancels the running
@@ -285,25 +655,59 @@ export async function apply(ctx) {
     stateVersion: 3,
   })
 
+  // The second summary-visible unit is the live work view: what the Agent is
+  // doing right now, independent of whether it wrote a todo plan.
+  await ctx.sessionProjections.register({
+    key: ACTIVITY_KEY,
+    stateSchema: taskBoardActivitySchema,
+    init: initialTaskBoardActivity,
+    apply: applyTaskBoardActivityEvent,
+    wire: {
+      viewSchema: taskBoardActivitySchema,
+      view: viewTaskBoardActivity,
+      summary: true,
+    },
+    stateVersion: 1,
+  })
+
   ctx.effect(() => ctx.commands.register({
     name: STOP_COMMAND_NAME,
-    description: 'Остановить выполняющуюся задачу и последующие задачи плана',
-    input: { hint: '<текст выполняющейся задачи>' },
+    description: 'Остановить работу сессии и всех её агентов',
+    input: { hint: '[текст выполняющейся задачи]' },
     handler: async invocation => {
-      const plan = planTaskStop(taskBoard.stateOf(invocation.agent.session), invocation.rawInput)
-      if (plan.kind === 'error') return { kind: 'error', text: plan.text }
+      const rawInput = typeof invocation.rawInput === 'string' ? invocation.rawInput.trim() : ''
+      const board = taskBoard.stateOf(invocation.agent.session)
+      // The button on a Session card stops the whole current work. Without a
+      // task argument the fold and the handler select the last in-progress
+      // task together, so its marker still fails every active task and drops
+      // the later plan. A Session without an in-progress todo_write task is
+      // stopped without a plan rewrite.
+      let target = rawInput
+      if (target.length === 0) {
+        for (let index = board.tasks.length - 1; index >= 0; index -= 1) {
+          if (board.tasks[index].status === 'in_progress') {
+            target = board.tasks[index].content
+            break
+          }
+        }
+      }
+      let plan = null
+      if (target.length > 0) {
+        plan = planTaskStop(board, target)
+        if (plan.kind === 'error') return { kind: 'error', text: plan.text }
+      }
       const descendants = subagentDescendants(ctx.agents.list(), invocation.agent.id)
       const hasRunningDescendant = descendants.some(child => child.status === 'running')
       const sessionRunning = invocation.agent.status === 'running' || hasRunningDescendant
       if (!sessionRunning) {
         return {
           kind: 'error',
-          text: 'Задача сейчас не выполняется: у сессии нет активного хода.',
+          text: 'Работа сейчас не выполняется: у сессии нет активного хода.',
         }
       }
       // This handler runs synchronously up to the append, so no later agent
       // todo/write can slip between command/run and the replacement snapshot.
-      invocation.agent.session.append('todo/write', { todos: plan.todos })
+      if (plan) invocation.agent.session.append('todo/write', { todos: plan.todos })
       if (descendants.length > 0) {
         // A descendant can already be idle while its activation's settlement
         // notice is still being prepared. Guard the root and every intermediate
@@ -330,7 +734,7 @@ export async function apply(ctx) {
       if (failures.length > 0) {
         throw new AggregateError(failures, 'Не удалось остановить часть действий сессии')
       }
-      return { kind: 'success', text: plan.text }
+      return { kind: 'success', text: plan ? plan.text : 'Работа сессии остановлена.' }
     },
   }), 'task-board: stop task command')
 }
